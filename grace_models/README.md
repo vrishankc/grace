@@ -39,7 +39,17 @@ cached features in `derived/features/`. **Both contain MIMIC data: keep them loc
 | Chief complaint text (TF-IDF / BioWordVec + LR) | `features/notes.py` (`cc`) + `encoders/text.py` | runs now |
 | Radiology reports (storetime ≤ t_pred) | `features/notes.py` (`radiology`) | waits on `mimic-iv-note/2.2/note/radiology.csv.gz` |
 | Echo (frozen EchoCLIP + linear head) | `features/echo.py` + `encoders/echoclip.py` | waits on MIMIC-IV-ECHO + `pip install open_clip_torch` |
-| CXR, labs, ECG (Kristine) | add a `features/<mod>.py` returning a stay-indexed table, then call `fit_eval` | — |
+| Labs, ECG machine measurements (Kristine) | `features/labs.py`, `features/ecg.py` + `heads.gbm` | runs now |
+| CXR (Kristine) | add `features/cxr.py` returning a stay-indexed table, then call `fit_eval` | — |
+| MedGemma vs Gemma 3, text serialization (zero-shot Yes/No + frozen embeddings) | `llm/` (`serialize.py`, `models.py`, `run.py`) | written, not yet run; needs the `grace-llm` env (`requirements-llm.txt`) |
+
+### Foundation models (`grace_models/llm/`)
+Each stay is written out as a plain-text clinical summary (triage, ED vitals, chief complaint, labs, last
+ECG, radiology reports, all <= t_pred) and given to MedGemma 4B or Gemma 3 4B, **locally** (never an API).
+One forward pass over the summary is cached and reused for the three Yes/No questions (AMI, AHF, AFib),
+giving zero-shot P(yes) plus mean-pooled hidden states for a frozen-embedding + logistic head. Both
+models score the same hash-sampled stays (`--n` per split), so `run compare` gives a paired AUROC test.
+Commands are in the `llm/run.py` docstring. The ECG machine's text read is opt-in (`--blocks ... ecg_interp`).
 
 ## Deliberate exclusions (leakage)
 `check_no_leakage` refuses `disposition`, `hadm_id`/`admitted`, `outtime`/ED LOS, `label_source`, `y_*`,

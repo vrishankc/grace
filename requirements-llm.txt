@@ -1,0 +1,19 @@
+# Separate env for MedGemma / Gemma 3 (the "torch" env's transformers 4.27 / torch 2.0 cannot load Gemma 3).
+#   conda create -n grace-llm python=3.11 -y && conda activate grace-llm
+#   pip install -r requirements-llm.txt
+#   huggingface-cli login     # after accepting the model terms on huggingface.co:
+#     google/medgemma-4b-it (Health AI Developer Foundations terms), google/gemma-3-4b-it (Gemma terms)
+#   huggingface-cli download google/medgemma-4b-it && huggingface-cli download google/gemma-3-4b-it   # ~8.6 GB each
+# Inference is local only; after the download, pass --offline.
+torch>=2.4
+transformers>=4.53,<5
+accelerate>=1.0
+huggingface_hub>=0.30
+sentencepiece
+pandas==2.2.2
+numpy<2.1
+pyarrow>=14
+scikit-learn==1.5.1
+scipy
+xgboost==2.1.4
+tabulate

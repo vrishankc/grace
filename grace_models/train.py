@@ -20,6 +20,8 @@ leave off during development), --n-boot (bootstrap reps for CIs), --targets.
 Labs flags: --lookback-h (also allow labs resulted up to this many hours BEFORE ED arrival; default 0),
 --no-lab-deltas (drop the troponin last-minus-first features).
 ECG flags: --ecg-interp (add the ECG machine's interpretation statements; report with and without).
+LLM: `llm-embed --llm medgemma-4b --llm-layer mid` trains a logistic head on frozen embeddings written by
+`python -m grace_models.llm.run infer` (only the sampled stays are covered).
 """
 from __future__ import annotations
 
@@ -33,7 +35,7 @@ from .trainer import IdentityEncoder, fit_eval
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("modality", choices=["structured", "labs", "structured-labs", "ecg",
-                                         "structured-labs-ecg", "text", "echo", "echo-manifest"])
+                                         "structured-labs-ecg", "text", "echo", "echo-manifest", "llm-embed"])
     ap.add_argument("--window", type=int, choices=WINDOWS_H, default=6)
     ap.add_argument("--admitted-only", action="store_true")
     ap.add_argument("--eval-test", action="store_true")
@@ -49,6 +51,11 @@ def main(argv=None):
     # ecg
     ap.add_argument("--ecg-interp", action="store_true",
                     help="ecg: add one-hot machine interpretation statements")
+    # llm-embed (frozen MedGemma / Gemma 3 embeddings from `grace_models.llm.run infer`)
+    ap.add_argument("--llm", default="medgemma-4b", help="llm-embed: model key in grace_models.llm.models.MODELS")
+    ap.add_argument("--llm-layer", choices=["mid", "last"], default="mid")
+    ap.add_argument("--llm-blocks", nargs="+", default=None,
+                    help="llm-embed: serialization blocks used at inference (default: llm.serialize.DEFAULT_BLOCKS)")
     # text
     ap.add_argument("--source", choices=["cc", "radiology"], default="radiology")
     ap.add_argument("--encoder", choices=["tfidf", "biowordvec"], default="tfidf")
@@ -143,6 +150,16 @@ def main(argv=None):
         X = echo.build(cohort, args.window, lookback_h=args.lookback_h)
         fit_eval(X, encoder=IdentityEncoder(), head=heads.logistic(sparse=False),
                  run_name=f"echo-echoclip_logreg{suffix}", meta={"lookback_h": args.lookback_h}, **common)
+
+    elif args.modality == "llm-embed":
+        from .llm.run import load_embeddings
+        from .llm.serialize import DEFAULT_BLOCKS, blocks_tag
+        tag = blocks_tag(args.llm_blocks or DEFAULT_BLOCKS) + lb
+        X = load_embeddings(args.llm, args.window, tag, layer=args.llm_layer)
+        head = heads.logistic(sparse=False)
+        fit_eval(X, encoder=IdentityEncoder(), head=head,
+                 run_name=f"llm-embed-{args.llm}-{args.llm_layer}-{tag}_{head.name}{suffix}",
+                 meta={"llm": args.llm, "layer": args.llm_layer, "blocks_tag": tag}, **common)
 
 
 if __name__ == "__main__":
