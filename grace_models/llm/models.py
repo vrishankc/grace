@@ -2,7 +2,7 @@
 
 Per stay:
   1. Build one chat prompt per target: [instruction + patient summary] + [question]. The bracketed
-     prefix is the same for all three targets.
+     prefix is the same for every target (AMI, AHF, AFib, in-hospital death, LVEF<40).
   2. Run the prefix ONCE (KV cache + hidden states). From the hidden states take mean-pooled
      embeddings over the patient-summary tokens (last layer and a middle layer) for the
      frozen-feature + linear-head experiment.
@@ -13,7 +13,10 @@ If the prefix does not tokenize as an exact prefix of the full prompt, or the ca
 code falls back to a full forward pass per question (slower, same result).
 
 The models are not fine-tuned (proposal 3.3). The 4B pair is the main comparison; both are
-Gemma3ForConditionalGeneration checkpoints fed text only. The 27B pair needs a large GPU.
+Gemma3ForConditionalGeneration checkpoints fed text only. The 27B pair needs ~55 GB of GPU memory in bf16
+(one 80 GB A100/H100, or several GPUs: device_map="auto" spreads the layers).
+Precision: bf16 on GPUs that support it (A100/H100/L40/RTX 30xx+), else fp32 (V100, CPU). Never fp16: Gemma
+activations overflow in fp16.
 """
 from __future__ import annotations
 
@@ -33,8 +36,8 @@ MODELS = {
 PAIRS = {"4b": ("medgemma-4b", "gemma3-4b"), "27b": ("medgemma-27b", "gemma3-27b")}
 
 INSTRUCTION = (
-    "You are an emergency medicine physician. Below is everything known about an adult patient "
-    "{window} hours after arrival to the emergency department. Use only this information."
+    "You are an emergency medicine physician. Below is the information recorded in the emergency "
+    "department for an adult patient, up to {window} hours after arrival. Use only this information."
 )
 VISIT = "for this emergency department visit or any hospital admission that follows it"
 QUESTIONS = {
@@ -42,7 +45,13 @@ QUESTIONS = {
     "ahf": f"Will this patient be diagnosed with acute or acute-on-chronic (decompensated) heart failure {VISIT}?",
     "afib": ("Will this patient be diagnosed with atrial fibrillation (new or pre-existing: paroxysmal, "
              f"persistent, or permanent) {VISIT}?"),
+    # extra tasks (grace_data.extra_outcomes). LVEF is only labeled for stays that got an echo after t_pred,
+    # so the question is conditional on that echo, matching the label definition.
+    "death_hosp": "Will this patient die during this emergency department visit or the hospital admission that follows it?",
+    "lvef_lt40": ("If this patient has an echocardiogram later during this emergency department visit or the "
+                  "hospital admission that follows it, will the left ventricular ejection fraction be below 40%?"),
 }
+ALL_QUESTION_KEYS = tuple(QUESTIONS)
 ANSWER_FORMAT = "Answer with a single word: Yes or No."
 QUESTION_MARK = "Question:"
 YES_WORDS = ("Yes", "yes", " Yes", " yes", "YES")
@@ -71,15 +80,32 @@ def load(model_key: str, device: str = "auto", offline: bool = False):
 
     repo = MODELS[model_key][0]
     dev = pick_device(device)
-    dtype = torch.float32 if dev.type == "cpu" else torch.bfloat16  # Gemma overflows in fp16
+    dtype = pick_dtype(dev)
     tok = AutoTokenizer.from_pretrained(repo)
     cfg = AutoConfig.from_pretrained(repo)
     if cfg.model_type == "gemma3":  # multimodal checkpoint; we pass text only
         from transformers import Gemma3ForConditionalGeneration as Cls
     else:
         Cls = AutoModelForCausalLM
-    model = Cls.from_pretrained(repo, torch_dtype=dtype).to(dev).eval()
+    if dev.type == "cuda" and torch.cuda.device_count() > 1:
+        # 27B on several GPUs: accelerate spreads the layers; inputs go to the first GPU
+        model = Cls.from_pretrained(repo, torch_dtype=dtype, device_map="auto").eval()
+        dev = torch.device("cuda:0")
+    else:
+        model = Cls.from_pretrained(repo, torch_dtype=dtype).to(dev).eval()
+    print(f"loaded {repo} on {dev} ({dtype}, {torch.cuda.device_count() if dev.type == 'cuda' else 0} GPU(s))")
     return model, tok, dev
+
+
+def pick_dtype(dev):
+    import torch
+    if dev.type == "cuda":
+        # native bf16 needs compute capability >= 8 (A100, L40, H100). is_bf16_supported() also reports
+        # emulated (slow) bf16 on V100, so check the capability directly.
+        return torch.bfloat16 if torch.cuda.get_device_capability(0)[0] >= 8 else torch.float32
+    if dev.type == "mps":
+        return torch.bfloat16
+    return torch.float32
 
 
 def _answer_ids(tok, words) -> list[int]:
@@ -107,7 +133,7 @@ def build_prompt(tok, window_h: int, summary: str, radiology: str, question: str
 
 class Scorer:
     def __init__(self, model, tok, device, window_h: int, max_prompt_tokens: int = 3072,
-                 targets=("ami", "ahf", "afib"), mid_layer: int | None = None):
+                 targets=ALL_QUESTION_KEYS, mid_layer: int | None = None):
         self.model, self.tok, self.device, self.window_h = model, tok, device, window_h
         self.max_prompt_tokens = max_prompt_tokens
         self.targets = list(targets)

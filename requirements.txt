@@ -13,8 +13,8 @@ xgboost==2.1.4
 torch==2.0.1
 torchvision==0.15.0
 
-# Echo (frozen EchoCLIP embeddings), optional:
+# Echo (frozen EchoCLIP embeddings), optional (o2/setup_env.sh installs these):
 # open_clip_torch
-# pydicom==2.3.1
+# pydicom>=2.3
 # pylibjpeg
 # pylibjpeg-libjpeg

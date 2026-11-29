@@ -49,6 +49,7 @@ def evaluate(df: pd.DataFrame, target: str, prob_col: str, n_boot: int = 1000) -
     """Metrics on all stays and on admitted-only stays (ED-coded negatives are near-trivial; see
     LABELS_SPLITS_PROGRESS.md section 7)."""
     res = {}
+    df = df[df[target].notna()]  # tasks like y_lvef_lt40 are undefined for some stays
     for subset, d in (("all", df), ("admitted", df[df.admitted.astype(bool)])):
         m = point_metrics(d[target], d[prob_col])
         if n_boot and not np.isnan(m["auroc"]):

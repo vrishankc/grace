@@ -3,7 +3,7 @@
 Reference inputs: MIMIC-IV-ED 2.2, MIMIC-IV hosp 3.1, MIMIC-IV-ECG-Ext-ICD 1.0.1,
 MIMIC-IV-Note 2.2. No CXR-JPG or ECHO files present.
 
-Put this file in grace/grace_data/ and run from the repo root:
+Run from the repo root:
     python -m grace_data.verify_build
 
 It prints only aggregate counts, so its output is safe to share. It contains no data
@@ -14,11 +14,12 @@ to change. The subject_splits.csv hash and patient split counts should never cha
 """
 import hashlib
 import sys
-from pathlib import Path
 
 import pandas as pd
 
-OUT = Path("derived/labels_splits")
+from .paths import DERIVED
+
+OUT = DERIVED  # <repo>/derived/labels_splits, or $GRACE_DERIVED/labels_splits
 
 EXPECTED = {
     "subject_splits_sha256": "b98547186e4d68fe090dc3b9560383567d2776cab77b841c2c16a42eb9637109",
@@ -37,6 +38,8 @@ EXPECTED = {
             "positives": {"y_ami": 5_764, "y_ahf": 12_171, "y_afib": 25_635},
         },
     },
+    # (stays with a death label, positives); stays that died at/before t_pred have no label
+    "death_hosp": {6: (164_516, 3_687), 24: (177_158, 3_445)},
 }
 
 results = []  # (name, ok, got, expected)
@@ -56,7 +59,7 @@ def sha256(path):
 
 def main():
     if not OUT.exists():
-        sys.exit(f"{OUT} not found. Run from the repo root after build_labels_splits.")
+        sys.exit(f"{OUT} not found. Run `python -m grace_data.build_labels_splits` first.")
 
     # 1. Patient-level splits (independent of cohort; must always match)
     ss_path = OUT / "subject_splits.csv"
@@ -80,6 +83,16 @@ def main():
               bool((c.groupby("subject_id")["split"].nunique() == 1).all()), True)
 
     check("6h cohort subset of 24h", stays[6] <= stays[24], True)
+
+    # 3. Extra tasks (grace_data.extra_outcomes). Death only: LVEF depends on MIMIC-IV-ECHO, which the
+    #    reference build didn't have.
+    for w, exp in EXPECTED["death_hosp"].items():
+        f = OUT / f"outcomes_extra_{w}h.csv"
+        if not f.exists():
+            check(f"{w}h outcomes_extra file exists", False, True)
+            continue
+        y = pd.read_csv(f)["y_death_hosp"].dropna().astype(bool)
+        check(f"{w}h in-hospital death labeled / positives", (len(y), int(y.sum())), exp)
 
     # Report
     width = max(len(r[0]) for r in results)

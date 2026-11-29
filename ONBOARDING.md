@@ -5,6 +5,8 @@ results Vrishank has, using **your own PhysioNet credentials**. The repo holds *
 No MIMIC data is (or may ever be) committed.
 
 *Written 2026-11-16 for Kristine. State of the project at handoff is in section 8.*
+*Updated 2026-11-28: **running on O2 → [`o2/README.md`](o2/README.md)** (setup, data paths, SLURM jobs). The
+timing rule is now ED-only (section 6), and the cohort definition is frozen (section 4).*
 
 ---
 
@@ -189,8 +191,9 @@ CXR-JPG/ECHO yet). `REPORT.md` should show:
 | patient split counts | train 143,881 · val 30,817 · test 30,806 |
 | `shasum -a 256 derived/labels_splits/subject_splits.csv` | `b98547186e4d68fe090dc3b9560383567d2776cab77b841c2c16a42eb9637109` |
 
-Once you add CXR-JPG metadata or ECHO lists, the cohort **grows** (more qualifying modalities) and
-these numbers change. That's expected; tell each other and rerun all models on the new cohort.
+The cohort rule is **frozen** to ECG or troponin/BNP within the window (`--cohort-modalities`, default
+`ecg cardiac_lab`), so adding CXR-JPG metadata or ECHO lists no longer changes these numbers. Widening it
+(e.g. `--cohort-modalities ecg cardiac_lab cxr echo`) is a team decision that means rerunning every model.
 **Splits never change** (they depend only on `subject_id`).
 
 ---
@@ -226,10 +229,13 @@ grace/
 ├── docs/                  proposal PDF, study diagram
 ├── grace_data/            labels, cohorts, splits  (README.md = design decisions)
 │   ├── build_labels_splits.py   icd.py   splits.py   paths.py   download_lists.py
-├── grace_models/          single-modality baselines (README.md = how runs work)
-│   ├── common.py  (cohort loading, leakage guard, time filters)   trainer.py  heads.py  metrics.py  train.py (CLI)
-│   ├── features/  triage.py  notes.py  echo.py        <- one stay-level feature builder per modality
-│   └── encoders/  text.py (TF-IDF, BioWordVec)  echoclip.py
+├── grace_models/          baselines (README.md = how runs work)
+│   ├── common.py  (cohort loading, leakage guard, ED-only time filters)   trainer.py  heads.py  metrics.py
+│   ├── train.py (CLI)   summarize.py (-> VAL_RESULTS.md)
+│   ├── features/  triage.py  labs.py  ecg.py  notes.py  echo.py   <- one stay-level feature builder per modality
+│   ├── encoders/  text.py (TF-IDF, BioWordVec)  echoclip.py
+│   └── llm/       serialize.py  models.py  run.py   (MedGemma vs Gemma 3; separate env)
+├── o2/                    O2 cluster: env.sh, setup_env.sh, run.sbatch + jobs.sh, echo_embed.sbatch, README.md
 ├── datasets/  (git-ignored) raw PhysioNet downloads
 └── derived/   (git-ignored) labels, features, model outputs. Contains MIMIC data.
 ```
@@ -237,8 +243,10 @@ grace/
 **Rules every model follows** (details in `grace_data/README.md`, `grace_models/README.md`):
 
 - **Unit:** one ED stay (`stay_id`). Prediction time `t_pred = intime + 6 h` or `+ 24 h`.
-- **Time:** an input may only use data **available by `t_pred`**: lab `storetime`, report
-  `storetime` (radiology reports are signed a median 2.25 h after the exam), CXR/ECG acquisition time.
+- **Time:** an input may only use data **available by `min(t_pred, ED departure)`** (ED-only rule,
+  `common.cutoff_time`): lab `storetime`, report `storetime` (radiology reports are signed a median 2.25 h
+  after the exam), CXR/ECG acquisition time. Without the departure cap, inpatient data from after the ED
+  leaks in for admitted patients; `--allow-post-ed` exists only to measure that.
 - **Splits:** use the `split` column from the cohort CSV, or `grace_data.splits.assign_split(subject_id)`
   for anything outside it. Never re-split.
 - **Never use as features:** `disposition`, `hadm_id`/admitted, `outtime`/ED LOS, `label_source`,
@@ -256,7 +264,7 @@ from ..common import filter_before_tpred, attach_events_by_subject
 def build(cohort, window_h):
     # cohort: indexed by stay_id, has subject_id, intime, t_pred, split
     # 1. load events with a time column (labs: storetime)
-    # 2. events = attach_events_by_subject(events, cohort, "storetime", lookback_h=0)   # adds stay_id, keeps [intime, t_pred]
+    # 2. events = attach_events_by_subject(events, cohort, "storetime", lookback_h=0)   # adds stay_id, keeps [intime, min(t_pred, outtime)]
     # 3. aggregate to one row per stay_id (e.g. last/max troponin, BNP, creatinine, ...)
     return X   # DataFrame indexed by stay_id; stays without the modality may be absent
 ```

@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import CountVectorizer
 
-from ..common import FEATURES_DIR, filter_before_tpred, is_fresh
+from ..common import FEATURES_DIR, filter_before_tpred, is_fresh, load_cohort
 
 VITALS = ["temperature", "heartrate", "resprate", "o2sat", "sbp", "dbp"]
 # Physiologic plausibility ranges (values outside -> NaN). Temperature in Fahrenheit.
@@ -135,11 +135,14 @@ def build(cohort: pd.DataFrame, window_h: int, blocks=DEFAULT_BLOCKS, cache: boo
         X = pd.read_parquet(path)
         if set(cohort.index) <= set(X.index):
             return X.loc[cohort.index]
-    parts = [BLOCKS[b](cohort) for b in blocks]
+    # Build for the FULL cohort so the cached table (and the chief-complaint / medrecon vocabularies,
+    # fit on its train split) are the same whether or not this run is --admitted-only.
+    full = load_cohort(window_h)
+    parts = [BLOCKS[b](full) for b in blocks]
     X = pd.concat(parts, axis=1)
     X = X.astype({c: "float32" for c in X.columns if X[c].dtype != bool})
     X = X.astype({c: "uint8" for c in X.columns if X[c].dtype == bool})
     if cache:
         FEATURES_DIR.mkdir(parents=True, exist_ok=True)
         X.to_parquet(path)
-    return X
+    return X.loc[cohort.index]

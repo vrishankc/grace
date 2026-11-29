@@ -1,4 +1,5 @@
 # Separate env for MedGemma / Gemma 3 (the "torch" env's transformers 4.27 / torch 2.0 cannot load Gemma 3).
+# On O2: `bash o2/setup_llm_env.sh` does all of this (CUDA torch, then this file); see o2/README.md section 7.
 #   conda create -n grace-llm python=3.11 -y && conda activate grace-llm
 #   pip install -r requirements-llm.txt
 #   huggingface-cli login     # after accepting the model terms on huggingface.co:

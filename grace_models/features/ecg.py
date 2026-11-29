@@ -7,8 +7,8 @@ acquisition time (ecg_time), the cart's measured fiducial points/axes, and up to
 interpretation statements (report_0 ... report_17).
 
 Design:
-  * Timing: an ECG is available as soon as it is acquired, so ecg_time <= t_pred (and >= intime -
-    lookback_h). ECGs are matched to stays by subject_id + time (attach_events_by_subject).
+  * Timing: an ECG is available as soon as it is acquired, so ecg_time <= min(t_pred, ED departure)
+    (ED-only rule; --allow-post-ed uses t_pred) and >= intime - lookback_h. ECGs are matched to stays by subject_id + time (attach_events_by_subject).
   * Which ECG: the most recent one by t_pred. No counts of ECGs and no timing features (leakage rule).
   * Interval features (always): heart rate, RR, PR, QRS duration, QT, QTc (Bazett), P-wave duration,
     P/QRS/T axes, and p_wave_detected. Device sentinel values (e.g. 29999 = "not measured") and
@@ -21,7 +21,7 @@ Design:
   * Excluded on purpose: cart_id (identifies the machine, so the location: a care-process shortcut),
     bandwidth, filtering.
 
-Caching (derived/features/, git-ignored, contains MIMIC data): ecg_<W>h_lb<L>[_interp].parquet for the
+Caching (derived/features/, git-ignored, contains MIMIC data): ecg_<W>h_lb<L>[_interp]_{ed,postED}.parquet for the
 FULL window cohort; --admitted-only runs subset it.
 """
 from __future__ import annotations
@@ -32,7 +32,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from ..common import (FEATURES_DIR, GRACE_ROOT, attach_events_by_subject, check_no_leakage, is_fresh,
+from ..common import (FEATURES_DIR, attach_events_by_subject, check_no_leakage, find_required, is_fresh,
                       load_cohort)
 
 REPORT_COLS = [f"report_{i}" for i in range(18)]
@@ -46,11 +46,7 @@ MAX_STMTS = 300
 # ---------------------------------------------------------------- files
 
 def _find_ecg(name: str):
-    roots = [GRACE_ROOT / "datasets" / "files", GRACE_ROOT / "datasets" / "physionet.org" / "files"]
-    hits = [p for r in roots for p in r.glob(f"mimic-iv-ecg/*/{name}")]
-    if not hits:
-        raise FileNotFoundError(f"mimic-iv-ecg/*/{name} not found under {[str(r) for r in roots]}")
-    return max(hits, key=lambda p: tuple(int(x) for x in re.findall(r"\d+", p.parent.name)))
+    return find_required(f"mimic-iv-ecg/*/{name}")
 
 
 def _load_measurements(subjects: np.ndarray, with_reports: bool) -> pd.DataFrame:
@@ -132,29 +128,31 @@ def _statement_features(m: pd.DataFrame, train_stays: pd.Index) -> tuple[pd.Data
 
 
 def select_last_ecg(cohort: pd.DataFrame, window_h: int, lookback_h: float = 0.0,
-                    with_reports: bool = False) -> pd.DataFrame:
-    """Most recent ECG acquired in [intime - lookback_h, t_pred] per stay, indexed by stay_id.
+                    with_reports: bool = False, ed_only: bool = True) -> pd.DataFrame:
+    """Most recent ECG acquired in [intime - lookback_h, cutoff] per stay, indexed by stay_id
+    (cutoff = min(t_pred, ED departure) with ed_only, else t_pred).
     Also useful for the waveform encoder: the study_id column says which waveform to load."""
     subjects = load_cohort(24)["subject_id"].unique()   # 24 h cohort is a superset of 6 h
     mm = _load_measurements(subjects, with_reports)
     ev = attach_events_by_subject(mm[["subject_id", "study_id", "ecg_time"]], cohort, "ecg_time",
-                                  lookback_h=lookback_h)
+                                  lookback_h=lookback_h, ed_only=ed_only)
     last = ev.sort_values(["stay_id", "ecg_time"]).groupby("stay_id").tail(1)[["stay_id", "study_id"]]
     sel = last.merge(mm.drop(columns=["subject_id"]), on="study_id", how="left").set_index("stay_id")
     return sel
 
 
 def build(cohort: pd.DataFrame, window_h: int, cache: bool = True, lookback_h: float = 0.0,
-          interp: bool = False) -> pd.DataFrame:
-    """Stay-level ECG table for `cohort` (indexed by stay_id) from the last ECG acquired by t_pred."""
-    tag = f"ecg_{window_h}h_lb{lookback_h:g}{'_interp' if interp else ''}"
+          interp: bool = False, ed_only: bool = True) -> pd.DataFrame:
+    """Stay-level ECG table for `cohort` (indexed by stay_id) from the last ECG acquired by the cutoff
+    (min(t_pred, ED departure) with ed_only, else t_pred)."""
+    tag = f"ecg_{window_h}h_lb{lookback_h:g}{'_interp' if interp else ''}{'_ed' if ed_only else '_postED'}"
     out = FEATURES_DIR / f"{tag}.parquet"
 
     if cache and is_fresh(out, window_h):
         X = pd.read_parquet(out)
     else:
         full = load_cohort(window_h)   # build for the full cohort; admitted-only runs subset below
-        m = select_last_ecg(full, window_h, lookback_h, with_reports=interp)
+        m = select_last_ecg(full, window_h, lookback_h, with_reports=interp, ed_only=ed_only)
         X = _interval_features(m)
         if interp:
             train_stays = full.index[full["split"] == "train"]

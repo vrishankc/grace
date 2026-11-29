@@ -23,10 +23,10 @@ import argparse
 
 import pandas as pd
 
-from .paths import DERIVED, GRACE_ROOT, sources
+from .paths import DERIVED, DERIVED_ROOT, sources
 
 BASE = "https://physionet.org/files"
-OUT = GRACE_ROOT / "derived" / "download_lists"
+OUT = DERIVED_ROOT / "download_lists"
 
 
 def _cohort(window_h: int) -> pd.DataFrame:

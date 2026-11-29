@@ -1,20 +1,24 @@
 """Text serialization of an ED stay (integration strategy 1 in the proposal: measurements and findings
 written as structured text in the prompt).
 
-Every block reuses an existing feature builder, so the time rules are the same as the baselines:
+Every block reuses an existing feature builder, so the time rules are the same as the baselines. With the
+ED-only rule (default) cutoff = min(t_pred, ED departure); with --allow-post-ed, cutoff = t_pred.
   * triage / arrival / demographics   features.triage.triage_block      (charted at intime)
-  * ED vital signs                     features.triage.vitals_block      (charttime <= t_pred)
+  * ED vital signs                     features.triage.vitals_block      (ED vitals, charttime <= t_pred)
   * chief complaint                    features.triage.chief_complaint_text
-  * labs                               features.labs.build               (storetime <= t_pred)
-  * ECG intervals (+ machine read)     features.ecg                      (ecg_time <= t_pred)
-  * radiology reports                  features.notes.build("radiology") (signed <= t_pred)
+  * labs                               features.labs.build               (storetime <= cutoff)
+  * ECG intervals (+ machine read)     features.ecg                      (ecg_time <= cutoff)
+  * radiology reports                  features.notes.build("radiology") (signed <= cutoff)
 
 Not serialized, same as the baselines: disposition, admission, ED length of stay, counts or timing of
 measurements, ED-administered meds (pyxis), race, discharge summaries. Home meds (medrecon) are not a
 block yet. `ecg_interp` (the ECG cart's text read, e.g. "Atrial fibrillation") is OPT-IN because it
 nearly states the AFib label. Report with and without it, the same way as `train.py ecg --ecg-interp`.
 
-Cache: derived/llm/serialized_<W>h_<blocks>_lb<L>.parquet (contains MIMIC data, git-ignored).
+`drop_labs` (e.g. "cardiac") removes troponin T/I and NT-proBNP from the labs block, for the same biomarker
+ablation as `train.py labs --drop-labs cardiac`.
+
+Cache: $GRACE_DERIVED/llm/serialized_<W>h_<run tag>.parquet (contains MIMIC data; never commit or share).
 """
 from __future__ import annotations
 
@@ -22,9 +26,9 @@ import math
 
 import pandas as pd
 
-from ..common import GRACE_ROOT, is_fresh, load_cohort
+from ..common import DERIVED_ROOT, is_fresh, load_cohort, post_ed_suffix
 
-LLM_DIR = GRACE_ROOT / "derived" / "llm"
+LLM_DIR = DERIVED_ROOT / "llm"
 
 ALL_BLOCKS = ("triage", "vitals", "cc", "labs", "ecg", "ecg_interp", "radiology")
 DEFAULT_BLOCKS = ("triage", "vitals", "cc", "labs", "ecg", "radiology")
@@ -148,25 +152,33 @@ def _ecg_text(r, with_interp: bool) -> list[str]:
 
 # ---------------------------------------------------------------- tables
 
-def _ecg_read(cohort: pd.DataFrame, window_h: int, lookback_h: float) -> pd.Series:
+def _ecg_read(cohort: pd.DataFrame, window_h: int, lookback_h: float, ed_only: bool) -> pd.Series:
     from ..features import ecg
-    m = ecg.select_last_ecg(cohort, window_h, lookback_h, with_reports=True)
+    m = ecg.select_last_ecg(cohort, window_h, lookback_h, with_reports=True, ed_only=ed_only)
     rep = m[ecg.REPORT_COLS].apply(lambda row: " ".join(s.strip() for s in row.dropna().astype(str)
                                                         if s.strip()), axis=1)
     return rep.rename("ecg_read")
 
 
-def build(window_h: int, blocks=DEFAULT_BLOCKS, lookback_h: float = 0.0, cache: bool = True) -> pd.DataFrame:
+def run_tag(blocks=DEFAULT_BLOCKS, lookback_h: float = 0.0, ed_only: bool = True, drop_labs=()) -> str:
+    """Folder/run-name tag shared by serialize, llm.run and train.py llm-embed, e.g.
+    'triage-vitals-cc-labs-ecg-radiology', '..._lb8760', '...-nocardiac', '...-postED'."""
+    from ..features.labs import drop_tag
+    return (blocks_tag(blocks) + (f"_lb{lookback_h:g}" if lookback_h else "")
+            + drop_tag(drop_labs) + post_ed_suffix(ed_only))
+
+
+def build(window_h: int, blocks=DEFAULT_BLOCKS, lookback_h: float = 0.0, cache: bool = True,
+          ed_only: bool = True, drop_labs=()) -> pd.DataFrame:
     """One row per stay of the FULL window cohort: stay_id -> summary (str), radiology (str or "").
 
     Radiology is kept in its own column so models.py can trim it to fit the context without touching
     the other blocks."""
-    blocks = tuple(b for b in ALL_BLOCKS if b in blocks)
     unknown = set(blocks) - set(ALL_BLOCKS)
     if unknown:
         raise ValueError(f"unknown blocks {unknown}")
-    tag = f"serialized_{window_h}h_{'-'.join(blocks)}_lb{lookback_h:g}"
-    path = LLM_DIR / f"{tag}.parquet"
+    blocks = tuple(b for b in ALL_BLOCKS if b in blocks)
+    path = LLM_DIR / f"serialized_{window_h}h_{run_tag(blocks, lookback_h, ed_only, drop_labs)}.parquet"
     if cache and is_fresh(path, window_h):
         return pd.read_parquet(path)
 
@@ -179,12 +191,12 @@ def build(window_h: int, blocks=DEFAULT_BLOCKS, lookback_h: float = 0.0, cache: 
         tables.append(triage.vitals_block(co))
     if "labs" in blocks:
         from ..features import labs
-        tables.append(labs.build(co, window_h, lookback_h=lookback_h))
+        tables.append(labs.build(co, window_h, lookback_h=lookback_h, ed_only=ed_only, drop=drop_labs))
     if "ecg" in blocks or "ecg_interp" in blocks:
         from ..features import ecg
-        tables.append(ecg.build(co, window_h, lookback_h=lookback_h, interp=False))
+        tables.append(ecg.build(co, window_h, lookback_h=lookback_h, interp=False, ed_only=ed_only))
     if "ecg_interp" in blocks:
-        tables.append(_ecg_read(co, window_h, lookback_h).to_frame())
+        tables.append(_ecg_read(co, window_h, lookback_h, ed_only).to_frame())
     df = pd.concat([t.reindex(co.index) for t in tables], axis=1) if tables else pd.DataFrame(index=co.index)
     cc = triage.chief_complaint_text(co) if "cc" in blocks else None
 
@@ -207,13 +219,15 @@ def build(window_h: int, blocks=DEFAULT_BLOCKS, lookback_h: float = 0.0, cache: 
     out["radiology"] = ""
     if "radiology" in blocks:
         from ..features import notes
-        rad = notes.build(co, window_h, source="radiology", lookback_h=lookback_h)
+        rad = notes.build(co, window_h, source="radiology", lookback_h=lookback_h, ed_only=ed_only)
         rad = rad.str.strip().str.slice(-RADIOLOGY_MAX_CHARS)   # keep the most recent text
         out.loc[rad.index.intersection(out.index), "radiology"] = rad
     out.attrs["blocks"] = list(blocks)
     if cache:
         LLM_DIR.mkdir(parents=True, exist_ok=True)
-        out.to_parquet(path)
+        tmp = path.with_suffix(".tmp.parquet")
+        out.to_parquet(tmp)
+        tmp.replace(path)   # atomic: concurrent GPU array tasks never read a half-written cache
     return out
 
 

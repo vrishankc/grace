@@ -2,22 +2,46 @@
 
 Raw files are discovered by glob so any downloaded version works (highest version wins).
 A missing optional source returns None and the pipeline degrades gracefully.
+
+On a cluster (e.g. O2) the data usually lives outside the repo. Override with environment variables:
+    GRACE_DATASETS=/n/scratch/users/k/<user>/grace/datasets   # folder holding files/ or physionet.org/files/
+    GRACE_DERIVED=/n/scratch/users/k/<user>/grace/derived     # labels, features, model outputs
+Both default to <repo>/datasets and <repo>/derived.
 """
 from __future__ import annotations
 
+import os
+import re
 from pathlib import Path
 
 GRACE_ROOT = Path(__file__).resolve().parents[1]
+DATASETS = Path(os.environ.get("GRACE_DATASETS", GRACE_ROOT / "datasets")).expanduser()
+DERIVED_ROOT = Path(os.environ.get("GRACE_DERIVED", GRACE_ROOT / "derived")).expanduser()
 # wget without -nH writes datasets/physionet.org/files/...; with -nH it writes datasets/files/...
-RAW_ROOTS = [GRACE_ROOT / "datasets" / "physionet.org" / "files", GRACE_ROOT / "datasets" / "files"]
+RAW_ROOTS = [DATASETS / "physionet.org" / "files", DATASETS / "files"]
 RAW = RAW_ROOTS[0]  # kept for backwards compatibility
-DERIVED = GRACE_ROOT / "derived" / "labels_splits"
+DERIVED = DERIVED_ROOT / "labels_splits"
+
+
+def _version_key(rel: str):
+    # compare version folders numerically ("10.0" > "9.1"), then the rest of the path
+    return tuple(tuple(int(x) for x in re.findall(r"\d+", part)) or (part,) for part in rel.split("/"))
 
 
 def _find(pattern: str) -> Path | None:
     # Search every root; pick the highest version by the path *within* the root so roots don't bias the order.
     hits = [(h.relative_to(root).as_posix(), h) for root in RAW_ROOTS for h in root.glob(pattern)]
-    return max(hits)[1] if hits else None
+    if not hits:
+        return None
+    return max(hits, key=lambda x: (_version_key(x[0]), x[0]))[1]
+
+
+def find_required(pattern: str) -> Path:
+    p = _find(pattern)
+    if p is None:
+        raise FileNotFoundError(f"{pattern} not found under {[str(r) for r in RAW_ROOTS]} "
+                                "(set GRACE_DATASETS if your data lives elsewhere)")
+    return p
 
 
 def sources() -> dict[str, Path | None]:

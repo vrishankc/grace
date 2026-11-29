@@ -103,22 +103,39 @@ def fit_eval(inputs, cohort: pd.DataFrame, encoder, head: HeadSpec, run_name: st
     inner = inner_holdout(co.subject_id[tr])
 
     preds = co[["subject_id", "split", "admitted"] + [t for t in targets if t in co]].copy()
-    selected = {}
+    selected, fitted = {}, []
     for target in targets:
-        y_tr = co[target].to_numpy()[tr].astype(int)
+        if target not in co:
+            raise KeyError(f"target {target} not in the cohort (extra tasks need grace_data.extra_outcomes)")
+        lab = co[target].notna().to_numpy()[tr]      # stays where this task is defined
+        if not lab.any():
+            print(f"  WARNING {target}: no train stay has a label (e.g. LVEF without MIMIC-IV-ECHO); skipped")
+            continue
+        X_t = _rows(X_tr, lab)
+        y_tr = co[target].to_numpy()[tr][lab].astype(int)
+        inner_t = inner[lab]
         # --- select hyperparameters on the inner holdout (patient-level, inside train) ---
         best, best_auc = head.grid[0], -np.inf
-        if len(head.grid) > 1:
+        if y_tr.min() == y_tr.max():
+            raise ValueError(f"{run_name}: train split has only one class for {target} "
+                             f"({len(y_tr)} stays); coverage too small for this modality/target")
+        one_class_inner = (not inner_t.any() or inner_t.all() or y_tr[inner_t].min() == y_tr[inner_t].max()
+                           or y_tr[~inner_t].min() == y_tr[~inner_t].max())
+        if one_class_inner and len(head.grid) > 1:
+            # tiny-coverage modalities (e.g. echo DICOMs): can't tune, use the first (default) setting
+            print(f"  {target}: inner holdout has one class; skipping tuning, using {best}")
+        elif len(head.grid) > 1:
             for params in head.grid:
-                m = head.make(params).fit(_rows(X_tr, ~inner), y_tr[~inner])
-                auc = roc_auc_score(y_tr[inner], _predict(m, _rows(X_tr, inner)))
+                m = head.make(params).fit(_rows(X_t, ~inner_t), y_tr[~inner_t])
+                auc = roc_auc_score(y_tr[inner_t], _predict(m, _rows(X_t, inner_t)))
                 print(f"  {target} {params} inner-AUROC={auc:.4f}")
                 if auc > best_auc:
                     best, best_auc = params, auc
         selected[target] = {"params": best, "inner_auroc": None if best_auc == -np.inf else float(best_auc)}
         # --- refit on all of train, predict every stay we're allowed to score ---
-        model = head.make(best).fit(X_tr, y_tr)
+        model = head.make(best).fit(X_t, y_tr)
         preds[f"p_{target.removeprefix('y_')}"] = _predict(model, X)
+        fitted.append(target)
 
     # --- metrics ---
     metrics = {}
@@ -127,7 +144,7 @@ def fit_eval(inputs, cohort: pd.DataFrame, encoder, head: HeadSpec, run_name: st
         if len(d) == 0:
             continue
         metrics[s] = {t: evaluate(d, t, f"p_{t.removeprefix('y_')}", n_boot=0 if s == "train" else n_boot)
-                      for t in targets}
+                      for t in fitted}
 
     out = run_dir(run_name, window_h)
     preds.reset_index().to_parquet(out / "preds.parquet", index=False)

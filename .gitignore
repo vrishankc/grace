@@ -35,6 +35,9 @@ derived/
 *.ckpt
 *.safetensors
 *.log
+# SLURM job output (o2/*.sbatch): aggregate metrics, but keep it out of the repo
+*.out
+grace_*.out
 
 # Notebooks often carry data in their outputs. Commit only after clearing outputs
 # (Kernel > Restart & Clear Output) and then force-add: git add -f path/to/nb.ipynb

@@ -10,16 +10,20 @@ grounded reasoning. Proposal: [`docs/GRACE_Proposal.pdf`](docs/GRACE_Proposal.pd
 > **New here? Start with [`ONBOARDING.md`](ONBOARDING.md)**: PhysioNet access, exact download
 > commands, environment, how to reproduce the labels and baselines, and the current status.
 >
+> **Running on O2?** [`o2/README.md`](o2/README.md): setup, data paths and SLURM job scripts.
+>
 > **No MIMIC data in this repo, ever.** Raw data lives in `datasets/` and derived files in `derived/`,
 > both git-ignored. Check `git status` before every commit.
 
 | Component | Where | Docs |
 |---|---|---|
 | Labels, cohorts (6 h / 24 h), patient-level splits | `grace_data/` | [`grace_data/README.md`](grace_data/README.md), [`LABELS_SPLITS_PROGRESS.md`](LABELS_SPLITS_PROGRESS.md) |
-| Single-modality baselines (encoders, heads, shared trainer, metrics) | `grace_models/` | [`grace_models/README.md`](grace_models/README.md) |
+| Baselines: structured, labs, ECG, text, echo (encoders, heads, shared trainer, metrics) | `grace_models/` | [`grace_models/README.md`](grace_models/README.md) |
+| O2 cluster job scripts | `o2/` | [`o2/README.md`](o2/README.md) |
 
 Split any data with `grace_data.splits.assign_split(subject_id)`. A new modality is a
-`grace_models/features/<mod>.py` that returns a stay_id-indexed table using only data <= t_pred, then
+`grace_models/features/<mod>.py` that returns a stay_id-indexed table using only data available by
+min(t_pred, ED departure) (`common.attach_events_by_subject`), then
 `trainer.fit_eval(...)`.
 
 To-Do:

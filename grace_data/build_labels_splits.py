@@ -20,6 +20,7 @@ Rules (see README.md in this package):
 """
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from datetime import datetime
@@ -33,6 +34,10 @@ from .splits import FRACTIONS, SALT, assign_split
 
 WINDOWS_H = (6, 24)
 CARDIAC_MODALITIES = ["ecg", "cxr", "echo", "cardiac_lab"]
+# Modalities that qualify a stay for the cohort. FROZEN to the reference build (2026-11-16) so the cohort
+# doesn't silently grow when CXR-JPG / ECHO timing files appear in datasets/. Changing it changes every
+# number: a team decision, then rerun everything. Flags for all modalities are still computed.
+FROZEN_COHORT_MODALITIES = ["ecg", "cardiac_lab"]
 OTHER_MODALITIES = ["rad_note"]
 CARDIAC_LAB_PATTERN = r"troponin|natriuretic|ntprobnp|nt-probnp|\bbnp\b"
 
@@ -228,7 +233,12 @@ def add_modality_flags(ed, events):
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
-def main():
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--cohort-modalities", nargs="+", default=FROZEN_COHORT_MODALITIES,
+                    choices=CARDIAC_MODALITIES,
+                    help="modalities that qualify a stay (default: the frozen reference set ecg cardiac_lab)")
+    args = ap.parse_args(argv)
     p = sources()
     missing_req = [k for k in ("edstays", "ed_diagnosis") if p[k] is None]
     if missing_req:
@@ -257,10 +267,12 @@ def main():
     if provisional:
         log("\n> **PROVISIONAL BUILD.** hosp `patients` and/or `diagnoses_icd` are missing. "
             "Do not train/evaluate on these cohorts; rerun after downloading MIMIC-IV hosp.")
-    avail_cardiac = [m for m in CARDIAC_MODALITIES if m in events]
-    if set(avail_cardiac) != set(CARDIAC_MODALITIES):
-        log(f"\n> Cohort modality criterion currently uses only: {avail_cardiac}. "
-            "Cohort will grow when the other timing files are added.")
+    avail_cardiac = [m for m in args.cohort_modalities if m in events]
+    missing_mods = set(args.cohort_modalities) - set(avail_cardiac)
+    if missing_mods:
+        log(f"\n> Requested cohort modalities with no timing data: {sorted(missing_mods)}.")
+    log(f"\n> Cohort modality criterion uses: {avail_cardiac}"
+        + (" (frozen reference set)" if avail_cardiac == FROZEN_COHORT_MODALITIES else " (NOT the frozen reference set)"))
 
     # Splits
     ed["split"] = assign_split(ed.subject_id).values
@@ -346,6 +358,10 @@ def main():
     (DERIVED / "label_definitions.json").write_text(json.dumps(meta, indent=2))
     (DERIVED / "REPORT.md").write_text("\n".join(log_lines) + "\n")
     log(f"\nWrote outputs to {DERIVED}")
+
+    # Extra tasks (in-hospital death, LVEF < 40%) in their own files; see extra_outcomes.py
+    from . import extra_outcomes
+    extra_outcomes.build(ed)
 
 
 if __name__ == "__main__":
