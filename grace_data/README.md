@@ -28,6 +28,15 @@ Rerun whenever new PhysioNet files land in `datasets/physionet.org/files/`. Inpu
 | `y_death_hosp` | Died in the ED (disposition EXPIRED) or during the linked hospitalization (`admissions.hospital_expire_flag`). NA if death time <= t_pred. |
 | `y_lvef_lt40` | LVEF < 40% on the first MIMIC-IV-ECHO structured measurement after t_pred and before hospital discharge (or ED departure if not admitted). LVEF = `biplane_lvef`, else mean(`lvef`, `lvef_upper`), else `lvef_3d`. NA without such an echo. |
 
+| `y_ami_t1` | AMI without type 2 MI: ICD-10 I21.0–I21.4, I21.9, I22.x (I21.A1/I21.A9 alone are negative); ICD-9 as `y_ami`. Matches the LLM's "STEMI or NSTEMI" question. |
+| `y_ami_t1_no28d` | `y_ami_t1`, NA for stays within 28 d of an AMI-coded discharge (ICD-10 codes I21 for 4 weeks, so these may be re-coded old MIs). |
+| `y_afib_new` | `y_afib`, NA if AF/flutter was coded on any earlier admission or ED stay ("new to BIDMC records", not proven new-onset). |
+
+The three stricter labels come from the clinical review (`CLINICAL_REVIEW_TODO.md`). Existing runs can be scored
+against them without retraining (`python -m grace_models.clinical_eval`); `train.py --targets y_ami_t1 ...` trains on them.
+`label_strata_<W>h.csv` holds evaluation-only strata (ICD version of the label codes, type-2-only AMI, AMI/AHF code
+position, prior AMI ≤28 d, prior AF, qualified-in-ED). Never use them as features.
+
 Stored in `outcomes_extra_<W>h.csv` (never in the cohort CSVs, so adding a task leaves the cohort, splits
 and feature caches untouched); counts in `REPORT_extra_outcomes.md`.
 
@@ -43,5 +52,10 @@ and feature caches untouched); counts in `REPORT_extra_outcomes.md`.
 
 ## Caveats to report
 - Patients who were not admitted almost never carry acute ED codes (in the provisional build: 32 AMI and 2 AHF positives among ~50k such stays). They act as easy negatives, so also report metrics on the **admitted-only** subset.
-- `y_afib` from hospitalization codes includes prevalent or chronic AF, not just new-onset AF.
+- `y_afib` from hospitalization codes includes prevalent or chronic AF, not just new-onset AF: 62% of AFib
+  positives had AF coded on an earlier encounter. Report `y_afib_new` alongside.
+- ~20% of `y_ami` positives (29% in the ICD-10 era) are type 2 MI only; AMI prevalence among admitted stays is
+  3.3% with ICD-9 vs 6.7% with ICD-10 codes (4.8% for type 1 only). Report `y_ami_t1` and the ICD-era strata.
+- Hospital codes have no present-on-admission flag: in-hospital complications count as positives (only 53% of
+  AMI positives have AMI as the principal diagnosis).
 - MIMIC-CXR overlap with pretrained models: flag test patients who are in public MIMIC-CXR training splits (to do once the `mimic-cxr-jpg` split file is downloaded).

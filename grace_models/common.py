@@ -35,8 +35,17 @@ TARGETS = ["y_ami", "y_ahf", "y_afib"]
 SECONDARY_TARGETS = ["y2_hf_broad", "y2_aflutter"]
 # Extra tasks from grace_data.extra_outcomes (outcomes_extra_<W>h.csv). NA where a task is undefined for a
 # stay (died before t_pred; no echo during the encounter); the trainer skips those stays for that task.
-EXTRA_TARGETS = ["y_death_hosp", "y_lvef_lt40"]
+EXTRA_TARGETS = ["y_death_hosp", "y_lvef_lt40", "y_ami_t1", "y_ami_t1_no28d", "y_afib_new"]
 ALL_TARGETS = TARGETS + EXTRA_TARGETS
+# Stricter versions of a primary label (clinical review 2026-12-01). A model that predicts the primary task
+# (column p_ami / p_afib, or the LLM's AMI / AFib question) can be EVALUATED against these without retraining:
+# label -> the prediction key it reuses. `train.py --targets y_ami_t1` still trains a dedicated head.
+LABEL_ALIASES = {"y_ami_t1": "ami", "y_ami_t1_no28d": "ami", "y_afib_new": "afib"}
+
+
+def pred_key(target: str) -> str:
+    """Prediction key for a target: its alias if it is a stricter label, else the target without 'y_'."""
+    return LABEL_ALIASES.get(target, target.removeprefix("y_"))
 
 # Columns that reveal the outcome or the ED course after t_pred. A feature table containing any of
 # these (or anything matching LEAKY_PATTERNS) is refused by check_no_leakage().

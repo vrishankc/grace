@@ -9,7 +9,9 @@
   scored when eval_test=True.
 * Output (derived/models/<run>/<W>h/):
     preds.parquet   stay_id, subject_id, split, admitted, y_*, p_<target>   (input for late fusion)
-    metrics.json    per split x target x {all, admitted}: n, prevalence, AUROC/AUPRC/Brier (+95% CI)
+    metrics.json    per split x target x {all, admitted}: n, prevalence, AUROC/AUPRC/Brier (+95% CI),
+                    sens/spec/PPV/NPV/accuracy/balanced accuracy/F1/rule-out fraction/missed per 1000 at
+                    val-chosen thresholds (key 'metric@rule'; each subset has its own), calibration slope/intercept
     metrics.md      readable table
     run.json        config, selected hyperparameters, coverage
 """
@@ -27,7 +29,7 @@ import pandas as pd
 from sklearn.metrics import roc_auc_score
 
 from .common import TARGETS, check_no_leakage, run_dir
-from .metrics import evaluate
+from .metrics import evaluate, val_thresholds_by_subset
 
 INNER_SALT = "grace-v1-inner"
 INNER_FRAC = 0.15  # of train patients used for hyperparameter selection
@@ -138,12 +140,16 @@ def fit_eval(inputs, cohort: pd.DataFrame, encoder, head: HeadSpec, run_name: st
         fitted.append(target)
 
     # --- metrics ---
+    # operating points (youden, sens90, sens99) are chosen on val and applied unchanged to every split;
+    # each subset (all / admitted) gets its own val-chosen operating point
+    thresholds = {t: val_thresholds_by_subset(preds, t, f"p_{t.removeprefix('y_')}") for t in fitted}
     metrics = {}
     for s in ("train", "val", "test"):
         d = preds[preds.split == s]
         if len(d) == 0:
             continue
-        metrics[s] = {t: evaluate(d, t, f"p_{t.removeprefix('y_')}", n_boot=0 if s == "train" else n_boot)
+        metrics[s] = {t: evaluate(d, t, f"p_{t.removeprefix('y_')}", n_boot=0 if s == "train" else n_boot,
+                                  thresholds=thresholds[t])
                       for t in fitted}
 
     out = run_dir(run_name, window_h)
@@ -163,17 +169,38 @@ def fit_eval(inputs, cohort: pd.DataFrame, encoder, head: HeadSpec, run_name: st
 
 def metrics_markdown(metrics: dict, run_name: str, window_h: int, splits=("train", "val", "test")) -> str:
     lines = [f"## {run_name} ({window_h}h)", "",
-             "| split | target | subset | n | prev | AUROC [95% CI] | AUPRC [95% CI] | Brier |",
-             "|---|---|---|---|---|---|---|---|"]
+             "| split | target | subset | n | prev | AUROC [95% CI] | AUPRC [95% CI] | Brier | cal. slope | cal. intercept |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
 
     def fmt(m, k):
         v = m.get(k, np.nan)
         ci = m.get(f"{k}_ci")
+        if v is None or np.isnan(v):
+            return "—"
         return f"{v:.3f}" + (f" [{ci[0]:.3f}, {ci[1]:.3f}]" if ci else "")
 
+    rules = []
     for s in splits:
         for t, by in metrics.get(s, {}).items():
             for subset, m in by.items():
                 lines.append(f"| {s} | {t} | {subset} | {m['n']:,} | {m['prevalence']:.3f} | "
-                             f"{fmt(m, 'auroc')} | {fmt(m, 'auprc')} | {m['brier']:.4f} |")
+                             f"{fmt(m, 'auroc')} | {fmt(m, 'auprc')} | {m['brier']:.4f} | "
+                             f"{fmt(m, 'cal_slope')} | {fmt(m, 'cal_intercept')} |")
+                rules += [k.split("@", 1)[1] for k in m if k.startswith("threshold@") and k.split("@", 1)[1] not in rules]
+    for rule in rules:
+        lines += ["", f"Threshold rule **{rule}** (chosen on val, applied to every split):", "",
+                  "| split | target | subset | thr | sensitivity [95% CI] | specificity [95% CI] | PPV | NPV | "
+                  "accuracy | bal. acc | F1 | rule-out frac | missed /1000 |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for s in splits:
+            for t, by in metrics.get(s, {}).items():
+                for subset, m in by.items():
+                    if f"sensitivity@{rule}" not in m:
+                        continue
+                    lines.append(f"| {s} | {t} | {subset} | {m[f'threshold@{rule}']:.4g} | "
+                                 f"{fmt(m, f'sensitivity@{rule}')} | {fmt(m, f'specificity@{rule}')} | "
+                                 + " | ".join(fmt(m, f"{k}@{rule}") for k in ("ppv", "npv", "accuracy",
+                                                                             "balanced_accuracy", "f1",
+                                                                             "rule_out_frac", "missed_per_1000"))
+                                 + " |")
     return "\n".join(lines) + "\n"

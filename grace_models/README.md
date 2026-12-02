@@ -17,6 +17,8 @@ python -m grace_models.encoders.echoclip --manifest <manifest csv>        # GPU;
 python -m grace_models.train echo --window 24 --lookback-h 8760
 python -m grace_models.train echo-measurements --window 24 --lookback-h 8760
 python -m grace_models.summarize                                 # -> derived/models/VAL_RESULTS.md
+python -m grace_models.compare --window 6 --runs <runA> <runB> [<runC> ...] [--ref <runA>]   # paired tests + ROC/PR
+python -m grace_models.clinical_eval --window 6 --runs <runA> [<runB> ...]   # rule-out, calibration, DCA, strata
 ```
 Flags: `--admitted-only` (train and evaluate on admitted stays), `--eval-test` (also score **test**; leave it
 off during development), `--n-boot`, `--targets`, `--blocks triage vitals cc medrecon`, `--lookback-h`,
@@ -45,9 +47,40 @@ stays are skipped per task in fitting and metrics; a task with no labels at all 
 3. **Head**: one classifier per target. Hyperparameters are picked on an *inner* 15% patient-level
    holdout of **train** (salt `grace-v1-inner`), then refit on all of train. Val is never used for
    fitting or selection, so it stays an honest dev set.
-4. **Metrics**: AUROC / AUPRC / Brier with **patient-clustered** bootstrap 95% CIs, on all stays and on
-   **admitted-only** stays (ED-coded negatives are near-trivial). `metrics.paired_auroc_test` compares
-   two models on the same stays.
+4. **Metrics** (`metrics.py`), on all stays and on **admitted-only** stays (ED-coded negatives are
+   near-trivial): AUROC (bootstrap CI + clustered-DeLong CI), AUPRC, Brier, and at two operating points
+   chosen on **val** and applied unchanged to every split (`youden`, `sens90`, and `sens99`, the clinical
+   rule-out point; each subset, all vs admitted, gets its own val-chosen threshold): sensitivity/recall,
+   specificity, PPV/precision, NPV, accuracy, balanced accuracy, F1, rule-out fraction (share of patients
+   below the threshold) and missed events per 1000 (`metrics.json` keys `<metric>@<rule>`). Also calibration
+   slope / intercept / ECE (`cal_slope`, `cal_intercept`, `ece`). CIs are **patient-clustered** bootstrap 95% CIs. Val numbers
+   at val-chosen thresholds are slightly optimistic; test numbers are not.
+
+## Clinical evaluation (`clinical_eval.py`)
+`python -m grace_models.clinical_eval --window 6 --runs A [B ...]` re-scores existing `preds.parquet` files
+(baselines or LLM, no retraining) the way a clinician would read them: admitted-only first; sens99 / sens95 /
+Youden operating points with NPV, rule-out fraction and missed per 1000; calibration (slope, intercept, ECE,
+reliability PNG); decision-curve net benefit; the stricter labels (`y_ami_t1`, `y_ami_t1_no28d`,
+`y_afib_new`, scored with the primary model's `p_ami` / `p_afib` via `common.LABEL_ALIASES`); and AUROC within
+label-quality strata (ICD-9 vs ICD-10 labels, qualified in ED vs only after departure, type-1 vs type-2-only
+AMI positives, principal vs secondary AMI code, AF with vs without prior AF). Output:
+`derived/models/_clinical/<name>/<W>h/`. `compare.py` and `llm.run evaluate` also accept the stricter labels.
+
+## Comparing models (`compare.py`)
+`python -m grace_models.compare --window 6 --runs A B C` restricts all runs to the stays **every** run
+scored, then for each target x subset reports the metrics above per run, plus per pair (all pairs, or each
+vs `--ref`):
+- **DeLong test** of ΔAUROC, using Obuchowski's (1997) *clustered* variance (patients = clusters, since
+  stays repeat within patients; `--no-cluster` gives classic DeLong).
+- **Paired patient-clustered bootstrap** (`--n-boot`, default 2000) of ΔAUROC, ΔAUPRC, ΔBrier and
+  Δspecificity at each model's own 90%-sensitivity point. P-values floor at ~2/n_boot.
+- **Holm** adjustment across the pairs (per target, subset and metric).
+- ROC and PR curves (`roc_*.png`, `pr_*.png`, `curves_*.csv` on a fixed grid).
+
+Output: `derived/models/_compare/<name>/<W>h/compare_<split>.{md,json}` (aggregate only, shareable).
+Treat DeLong as the primary AUROC test; the bootstrap is the check and the only test for the other metrics.
+`llm.run compare --a X --b Y` calls the same code. Functions for scripts: `metrics.delong_test`,
+`metrics.paired_bootstrap_test`, `metrics.holm`, `metrics.plot_curves`.
 
 Outputs: `derived/models/<run>/<W>h/{preds.parquet, metrics.json, metrics.md, run.json}`;
 cached features in `derived/features/`. **Both contain MIMIC data: keep them local.**

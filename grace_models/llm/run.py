@@ -44,7 +44,7 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 
-from ..common import ALL_TARGETS, MODELS_DIR, WINDOWS_H, load_cohort, run_dir
+from ..common import ALL_TARGETS, MODELS_DIR, WINDOWS_H, load_cohort, pred_key, run_dir
 from . import serialize
 from .serialize import DEFAULT_BLOCKS, LLM_DIR, run_tag
 
@@ -247,32 +247,33 @@ def cmd_status(a):
 
 
 def cmd_evaluate(a):
-    from ..metrics import evaluate
+    from ..metrics import evaluate, val_thresholds_by_subset
     from ..trainer import metrics_markdown
     tag = _tag(a)
     s = load_scores(a.model, a.window, tag)
     co = load_cohort(a.window)
     s = s[s.index.isin(co.index)]
-    targets = [t for t in a.targets if f"p_{t.removeprefix('y_')}" in s and t in co]
+    # stricter labels (y_ami_t1, y_afib_new, ...) reuse the primary question's score (common.LABEL_ALIASES)
+    targets = [t for t in a.targets if f"p_{pred_key(t)}" in s and t in co]
     missing = sorted(set(a.targets) - set(targets))
     if missing:
         print(f"not evaluated (no scores or no labels): {missing}")
     preds = co.loc[s.index, ["subject_id", "split", "admitted"] + targets].copy()
     for t in targets:
-        k = t.removeprefix("y_")
-        preds[f"p_{k}"] = s[f"p_{k}"]
+        preds[f"p_{t.removeprefix('y_')}"] = s[f"p_{pred_key(t)}"]
+    thresholds = {t: val_thresholds_by_subset(preds, t, f"p_{t.removeprefix('y_')}") for t in targets}
     metrics = {}
     for sp in ("train", "val", "test"):
         d = preds[preds.split == sp]
         if len(d):
-            metrics[sp] = {t: evaluate(d, t, f"p_{t.removeprefix('y_')}", n_boot=a.n_boot)
+            metrics[sp] = {t: evaluate(d, t, f"p_{t.removeprefix('y_')}", n_boot=a.n_boot, thresholds=thresholds[t])
                            for t in targets if d[t].notna().any()}
     run = f"llm-zeroshot-{a.model}-{tag}"
     out = run_dir(run, a.window)
     preds.reset_index().to_parquet(out / "preds.parquet", index=False)
     (out / "metrics.json").write_text(json.dumps(metrics, indent=2, default=float))
     md = metrics_markdown(metrics, run, a.window)
-    mass = {t: float(s[f"mass_{t.removeprefix('y_')}"].median()) for t in targets}
+    mass = {t: float(s[f"mass_{pred_key(t)}"].median()) for t in targets}
     md += (f"\nMedian Yes+No probability mass: {mass}. Truncated prompts: {s.truncated.mean():.1%}. "
            "Zero-shot probabilities are uncalibrated: compare AUROC/AUPRC, not Brier.\n")
     (out / "metrics.md").write_text(md)
@@ -286,26 +287,10 @@ def cmd_evaluate(a):
 
 
 def cmd_compare(a):
-    from ..metrics import paired_auroc_test
-    pa = pd.read_parquet(MODELS_DIR / a.a / f"{a.window}h" / "preds.parquet").set_index("stay_id")
-    pb = pd.read_parquet(MODELS_DIR / a.b / f"{a.window}h" / "preds.parquet").set_index("stay_id")
-    common = pa.index.intersection(pb.index)
-    pa, pb = pa.loc[common], pb.loc[common]
-    keep = (pa.split == a.split).to_numpy()
-    print(f"{a.a}  vs  {a.b}   {a.window}h {a.split}: {keep.sum():,} shared stays")
-    targets = [t for t in ALL_TARGETS if t in pa and f"p_{t.removeprefix('y_')}" in pa and f"p_{t.removeprefix('y_')}" in pb]
-    for subset in ("all", "admitted"):
-        for t in targets:
-            m = keep & pa[t].notna().to_numpy() & (pa.admitted.astype(bool).to_numpy() if subset == "admitted" else True)
-            k = f"p_{t.removeprefix('y_')}"
-            y = pa.loc[m, t].astype(int).to_numpy()
-            if m.sum() == 0 or y.min() == y.max():
-                print(f"  {subset:<8} {t:<13} (one class, skipped)")
-                continue
-            r = paired_auroc_test(y, pa.loc[m, k].to_numpy(), pb.loc[m, k].to_numpy(),
-                                  pa.loc[m, "subject_id"].to_numpy(), n_boot=a.n_boot)
-            print(f"  {subset:<8} {t:<13} n={m.sum():,} " +
-                  "  ".join(f"{kk}={v:.4f}" if isinstance(v, float) else f"{kk}={v}" for kk, v in r.items()))
+    """Paired comparison on shared stays: clustered DeLong + patient-clustered bootstrap, ROC/PR plots.
+    Thin wrapper around grace_models.compare (which also takes more than two runs)."""
+    from ..compare import main as compare_main
+    compare_main(["--window", str(a.window), "--runs", a.a, a.b, "--split", a.split, "--n-boot", str(a.n_boot)])
 
 
 def main(argv=None):

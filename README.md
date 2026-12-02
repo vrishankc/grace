@@ -20,6 +20,7 @@ grounded reasoning. Proposal: [`docs/GRACE_Proposal.pdf`](docs/GRACE_Proposal.pd
 | Labels, cohorts (6 h / 24 h), patient-level splits | `grace_data/` | [`grace_data/README.md`](grace_data/README.md), [`LABELS_SPLITS_PROGRESS.md`](LABELS_SPLITS_PROGRESS.md) |
 | Baselines: structured, labs, ECG, text, echo (encoders, heads, shared trainer, metrics) | `grace_models/` | [`grace_models/README.md`](grace_models/README.md) |
 | O2 cluster job scripts | `o2/` | [`o2/README.md`](o2/README.md) |
+| Clinical review (2026-12-01): label/feature gaps, what was fixed, what is deferred | — | [`CLINICAL_REVIEW_TODO.md`](CLINICAL_REVIEW_TODO.md) |
 
 Split any data with `grace_data.splits.assign_split(subject_id)`. A new modality is a
 `grace_models/features/<mod>.py` that returns a stay_id-indexed table using only data available by

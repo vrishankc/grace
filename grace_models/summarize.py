@@ -6,7 +6,7 @@
 Output: (1) a compact table of admitted-only AUROC [95% CI] per run x window x target, and (2) the full table.
 Only aggregate metrics are written (no patient rows), so the output is safe to share. Runs score different
 stays when coverage differs (e.g. radiology needs a signed report), so compare runs on the same stays with
-`metrics.paired_auroc_test` / `llm.run compare` before claiming a difference.
+`python -m grace_models.compare` (DeLong + bootstrap) before claiming a difference.
 """
 from __future__ import annotations
 
@@ -62,12 +62,15 @@ def main(argv=None):
              "`-postED` (old behaviour: inpatient data after ED departure allowed, kept for comparison). "
              "`-nocardiac` = troponin T/I and NT-proBNP removed. Runs with different coverage score different stays; "
              "LVEF<40 is scored only on stays with an echo after t_pred, death only on stays alive at t_pred.",
-             "", "## Admitted-only AUROC", "",
-             "| run | W | stays | AMI | AHF | AFib | death (hosp) | LVEF<40 |", "|---|---|---|---|---|---|---|---|"]
+             "Stricter labels (AMI type 1, AMI t1 no-28d, AFib new) appear only for runs trained on them; to score any "
+             "existing run against them without retraining use `python -m grace_models.clinical_eval`.",
+             "", "## Admitted-only AUROC (primary)", "",
+             "| run | W | stays | AMI | AHF | AFib | death (hosp) | LVEF<40 | AMI type 1 | AMI t1 no-28d | AFib new |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
     for (run, w), g in df.groupby(["run", "W"], sort=True):
         g = g.set_index("target")
         cells = [_ci(g.at[t, "auroc_adm"], g.at[t, "auroc_adm_ci"]) if t in g.index else "—"
-                 for t in ("ami", "ahf", "afib", "death_hosp", "lvef_lt40")]
+                 for t in ("ami", "ahf", "afib", "death_hosp", "lvef_lt40", "ami_t1", "ami_t1_no28d", "afib_new")]
         lines.append(f"| {run} | {w}h | {int(g.n.max()):,} | " + " | ".join(cells) + " |")
     lines += ["", "## All metrics", "",
               "| run | W | target | stays | AUROC all | AUROC admitted [95% CI] | AUPRC all | AUPRC admitted | Brier all | built |",

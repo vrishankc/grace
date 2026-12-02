@@ -40,6 +40,11 @@ EXPECTED = {
     },
     # (stays with a death label, positives); stays that died at/before t_pred have no label
     "death_hosp": {6: (164_516, 3_687), 24: (177_158, 3_445)},
+    # stricter labels added 2026-12-01 (extra_outcomes; see CLINICAL_REVIEW_TODO.md): (labeled, positives)
+    "strict": {
+        6: {"y_ami_t1": (164_629, 4_506), "y_ami_t1_no28d": (163_255, 4_212), "y_afib_new": (141_998, 9_014)},
+        24: {"y_ami_t1": (177_803, 4_614), "y_ami_t1_no28d": (176_361, 4_306), "y_afib_new": (153_686, 9_732)},
+    },
 }
 
 results = []  # (name, ok, got, expected)
@@ -91,8 +96,15 @@ def main():
         if not f.exists():
             check(f"{w}h outcomes_extra file exists", False, True)
             continue
-        y = pd.read_csv(f)["y_death_hosp"].dropna().astype(bool)
+        ex = pd.read_csv(f)
+        y = ex["y_death_hosp"].dropna().astype(bool)
         check(f"{w}h in-hospital death labeled / positives", (len(y), int(y.sum())), exp)
+        for t, e in EXPECTED["strict"][w].items():
+            if t not in ex:
+                check(f"{w}h {t} present (rerun grace_data.extra_outcomes)", False, True)
+                continue
+            y = ex[t].dropna().astype(bool)
+            check(f"{w}h {t} labeled / positives", (len(y), int(y.sum())), e)
 
     # Report
     width = max(len(r[0]) for r in results)
