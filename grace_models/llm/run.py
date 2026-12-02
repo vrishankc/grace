@@ -112,7 +112,7 @@ def _serialized(a, cache: bool = True) -> pd.DataFrame:
 
 
 def _write_atomic(path, write):
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")   # unique per task
     write(tmp)
     tmp.replace(path)
 
@@ -197,7 +197,7 @@ def cmd_infer(a):
            "sample_salt": SAMPLE_SALT, "updated": datetime.now().isoformat(timespec="seconds")}
     _write_atomic(cfg_path, lambda p: p.write_text(json.dumps(cfg, indent=2)))
 
-    k = len(list(d.glob(f"part_s{a.shard_index:03d}_*.parquet")))
+    k = len(list(d.glob(f"part_{a.split}_s{a.shard_index:03d}_*.parquet")))
     rows, el, em = [], [], []
     t0 = time.time()
 
@@ -205,7 +205,7 @@ def cmd_infer(a):
         nonlocal k, rows, el, em
         if not rows:
             return
-        stem = d / f"part_s{a.shard_index:03d}_{k:05d}"
+        stem = d / f"part_{a.split}_s{a.shard_index:03d}_{k:05d}"
         sid = np.array([r["stay_id"] for r in rows])
         # embeddings first, scores last: a stay counts as done only once both files exist
         _write_atomic(stem.with_name(stem.name + "_emb.npz"),
