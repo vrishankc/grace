@@ -58,3 +58,5 @@ venv/
 .vscode/
 .idea/
 .claude/
+hf_cache/
+hf_cache/
