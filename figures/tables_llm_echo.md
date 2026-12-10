@@ -30,30 +30,105 @@ AUROC [95% patient-clustered bootstrap CI]; n = scored stays with a label (posit
 | MedGemma embedding + LR | 0.910 [0.883, 0.932]<br>n=3,447 (159) | 0.914 [0.899, 0.931]<br>n=3,447 (327) | 0.820 [0.802, 0.839]<br>n=3,447 (670) | 0.888 [0.863, 0.910]<br>n=3,433 (107) | 0.663 [0.601, 0.716]<br>n=609 (87) |
 | Gemma 3 embedding + LR | 0.906 [0.878, 0.928]<br>n=3,447 (159) | 0.907 [0.892, 0.925]<br>n=3,447 (327) | 0.823 [0.803, 0.842]<br>n=3,447 (670) | 0.872 [0.842, 0.899]<br>n=3,433 (107) | 0.707 [0.651, 0.753]<br>n=609 (87) |
 
-## Paired difference MedGemma − Gemma 3 (same stays)
+## Statistical tests
 
-| window | method | target | n (pos.) | ΔAUROC [95% CI] | p |
-|---|---|---|---|---|---|
-| 6h | Zero-shot | AMI | 3,352 (171) | -0.010 [-0.035, 0.016] | 0.434 |
-| 6h | Zero-shot | AHF | 3,352 (332) | 0.036 [0.020, 0.052] | 0.002 |
-| 6h | Zero-shot | AFib | 3,352 (670) | -0.026 [-0.045, -0.009] | 0.004 |
-| 6h | Zero-shot | In-hospital death | 3,351 (115) | -0.016 [-0.061, 0.028] | 0.466 |
-| 6h | Zero-shot | LVEF < 40% | 885 (125) | -0.017 [-0.070, 0.032] | 0.470 |
-| 6h | Embedding + LR | AMI | 3,352 (171) | -0.006 [-0.014, 0.002] | 0.176 |
-| 6h | Embedding + LR | AHF | 3,352 (332) | 0.005 [-0.001, 0.010] | 0.138 |
-| 6h | Embedding + LR | AFib | 3,352 (670) | -0.001 [-0.008, 0.006] | 0.743 |
-| 6h | Embedding + LR | In-hospital death | 3,351 (115) | 0.014 [0.002, 0.027] | 0.020 |
-| 6h | Embedding + LR | LVEF < 40% | 885 (125) | -0.054 [-0.083, -0.026] | 0.002 |
-| 24h | Zero-shot | AMI | 3,447 (159) | -0.012 [-0.037, 0.014] | 0.368 |
-| 24h | Zero-shot | AHF | 3,447 (327) | 0.010 [-0.007, 0.028] | 0.232 |
-| 24h | Zero-shot | AFib | 3,447 (670) | -0.016 [-0.034, 0.001] | 0.070 |
-| 24h | Zero-shot | In-hospital death | 3,433 (107) | -0.013 [-0.065, 0.036] | 0.629 |
-| 24h | Zero-shot | LVEF < 40% | 609 (87) | -0.100 [-0.170, -0.033] | 0.002 |
-| 24h | Embedding + LR | AMI | 3,447 (159) | 0.004 [-0.005, 0.013] | 0.372 |
-| 24h | Embedding + LR | AHF | 3,447 (327) | 0.007 [0.001, 0.013] | 0.024 |
-| 24h | Embedding + LR | AFib | 3,447 (670) | -0.003 [-0.010, 0.004] | 0.440 |
-| 24h | Embedding + LR | In-hospital death | 3,433 (107) | 0.016 [0.005, 0.028] | 0.004 |
-| 24h | Embedding + LR | LVEF < 40% | 609 (87) | -0.045 [-0.079, -0.011] | 0.008 |
+Paired, patient-clustered bootstrap of the AUROC difference on identical stays; two-sided Wald p from the bootstrap SE; Holm adjustment within each figure (adjusted p drives the stars).
+
+### Embedding + LR minus zero-shot, same model (figure 1)
+
+| window | A | B | target | n (pos.) | ΔAUROC A − B [95% CI] | p | Holm p | |
+|---|---|---|---|---|---|---|---|---|
+| 6h | MedGemma embedding + LR | MedGemma zero-shot | AMI | 3,352 (171) | 0.052 [0.028, 0.078] | 0.0001 | 0.0009 | *** |
+| 6h | MedGemma embedding + LR | MedGemma zero-shot | AHF | 3,352 (332) | 0.044 [0.027, 0.063] | 0.0000 | 0.0000 | *** |
+| 6h | MedGemma embedding + LR | MedGemma zero-shot | AFib | 3,352 (670) | 0.178 [0.151, 0.205] | 0.0000 | 0.0000 | *** |
+| 6h | MedGemma embedding + LR | MedGemma zero-shot | In-hospital death | 3,351 (115) | 0.111 [0.064, 0.156] | 0.0000 | 0.0000 | *** |
+| 6h | MedGemma embedding + LR | MedGemma zero-shot | LVEF < 40% | 885 (125) | 0.058 [-0.002, 0.127] | 0.0799 | 0.1599 |  |
+| 6h | Gemma 3 embedding + LR | Gemma 3 zero-shot | AMI | 3,352 (171) | 0.048 [0.021, 0.076] | 0.0007 | 0.0036 | ** |
+| 6h | Gemma 3 embedding + LR | Gemma 3 zero-shot | AHF | 3,352 (332) | 0.075 [0.060, 0.091] | 0.0000 | 0.0000 | *** |
+| 6h | Gemma 3 embedding + LR | Gemma 3 zero-shot | AFib | 3,352 (670) | 0.153 [0.127, 0.177] | 0.0000 | 0.0000 | *** |
+| 6h | Gemma 3 embedding + LR | Gemma 3 zero-shot | In-hospital death | 3,351 (115) | 0.081 [0.044, 0.118] | 0.0000 | 0.0002 | *** |
+| 6h | Gemma 3 embedding + LR | Gemma 3 zero-shot | LVEF < 40% | 885 (125) | 0.095 [0.040, 0.145] | 0.0005 | 0.0029 | ** |
+| 24h | MedGemma embedding + LR | MedGemma zero-shot | AMI | 3,447 (159) | 0.066 [0.038, 0.094] | 0.0000 | 0.0000 | *** |
+| 24h | MedGemma embedding + LR | MedGemma zero-shot | AHF | 3,447 (327) | 0.055 [0.035, 0.076] | 0.0000 | 0.0000 | *** |
+| 24h | MedGemma embedding + LR | MedGemma zero-shot | AFib | 3,447 (670) | 0.168 [0.140, 0.196] | 0.0000 | 0.0000 | *** |
+| 24h | MedGemma embedding + LR | MedGemma zero-shot | In-hospital death | 3,433 (107) | 0.131 [0.091, 0.172] | 0.0000 | 0.0000 | *** |
+| 24h | MedGemma embedding + LR | MedGemma zero-shot | LVEF < 40% | 609 (87) | 0.118 [0.041, 0.196] | 0.0023 | 0.0070 | ** |
+| 24h | Gemma 3 embedding + LR | Gemma 3 zero-shot | AMI | 3,447 (159) | 0.050 [0.022, 0.081] | 0.0012 | 0.0047 | ** |
+| 24h | Gemma 3 embedding + LR | Gemma 3 zero-shot | AHF | 3,447 (327) | 0.058 [0.042, 0.075] | 0.0000 | 0.0000 | *** |
+| 24h | Gemma 3 embedding + LR | Gemma 3 zero-shot | AFib | 3,447 (670) | 0.155 [0.129, 0.181] | 0.0000 | 0.0000 | *** |
+| 24h | Gemma 3 embedding + LR | Gemma 3 zero-shot | In-hospital death | 3,433 (107) | 0.102 [0.064, 0.139] | 0.0000 | 0.0000 | *** |
+| 24h | Gemma 3 embedding + LR | Gemma 3 zero-shot | LVEF < 40% | 609 (87) | 0.062 [-0.008, 0.131] | 0.0822 | 0.1599 |  |
+
+### MedGemma minus Gemma 3, same read-out (figure 2)
+
+| window | A | B | target | n (pos.) | ΔAUROC A − B [95% CI] | p | Holm p | |
+|---|---|---|---|---|---|---|---|---|
+| 6h | MedGemma zero-shot | Gemma 3 zero-shot | AMI | 3,352 (171) | -0.010 [-0.035, 0.016] | 0.4621 | 1.0000 |  |
+| 6h | MedGemma zero-shot | Gemma 3 zero-shot | AHF | 3,352 (332) | 0.036 [0.020, 0.052] | 0.0000 | 0.0002 | *** |
+| 6h | MedGemma zero-shot | Gemma 3 zero-shot | AFib | 3,352 (670) | -0.026 [-0.045, -0.009] | 0.0048 | 0.0816 |  |
+| 6h | MedGemma zero-shot | Gemma 3 zero-shot | In-hospital death | 3,351 (115) | -0.016 [-0.061, 0.028] | 0.4812 | 1.0000 |  |
+| 6h | MedGemma zero-shot | Gemma 3 zero-shot | LVEF < 40% | 885 (125) | -0.017 [-0.070, 0.032] | 0.4942 | 1.0000 |  |
+| 6h | MedGemma embedding + LR | Gemma 3 embedding + LR | AMI | 3,352 (171) | -0.006 [-0.014, 0.002] | 0.1702 | 1.0000 |  |
+| 6h | MedGemma embedding + LR | Gemma 3 embedding + LR | AHF | 3,352 (332) | 0.005 [-0.001, 0.010] | 0.1168 | 1.0000 |  |
+| 6h | MedGemma embedding + LR | Gemma 3 embedding + LR | AFib | 3,352 (670) | -0.001 [-0.008, 0.006] | 0.7749 | 1.0000 |  |
+| 6h | MedGemma embedding + LR | Gemma 3 embedding + LR | In-hospital death | 3,351 (115) | 0.014 [0.002, 0.027] | 0.0270 | 0.3514 |  |
+| 6h | MedGemma embedding + LR | Gemma 3 embedding + LR | LVEF < 40% | 885 (125) | -0.054 [-0.083, -0.026] | 0.0003 | 0.0050 | ** |
+| 24h | MedGemma zero-shot | Gemma 3 zero-shot | AMI | 3,447 (159) | -0.012 [-0.037, 0.014] | 0.3581 | 1.0000 |  |
+| 24h | MedGemma zero-shot | Gemma 3 zero-shot | AHF | 3,447 (327) | 0.010 [-0.007, 0.028] | 0.2361 | 1.0000 |  |
+| 24h | MedGemma zero-shot | Gemma 3 zero-shot | AFib | 3,447 (670) | -0.016 [-0.034, 0.001] | 0.0682 | 0.8183 |  |
+| 24h | MedGemma zero-shot | Gemma 3 zero-shot | In-hospital death | 3,433 (107) | -0.013 [-0.065, 0.036] | 0.6092 | 1.0000 |  |
+| 24h | MedGemma zero-shot | Gemma 3 zero-shot | LVEF < 40% | 609 (87) | -0.100 [-0.170, -0.033] | 0.0033 | 0.0597 |  |
+| 24h | MedGemma embedding + LR | Gemma 3 embedding + LR | AMI | 3,447 (159) | 0.004 [-0.005, 0.013] | 0.3932 | 1.0000 |  |
+| 24h | MedGemma embedding + LR | Gemma 3 embedding + LR | AHF | 3,447 (327) | 0.007 [0.001, 0.013] | 0.0233 | 0.3264 |  |
+| 24h | MedGemma embedding + LR | Gemma 3 embedding + LR | AFib | 3,447 (670) | -0.003 [-0.010, 0.004] | 0.4146 | 1.0000 |  |
+| 24h | MedGemma embedding + LR | Gemma 3 embedding + LR | In-hospital death | 3,433 (107) | 0.016 [0.005, 0.028] | 0.0059 | 0.0951 |  |
+| 24h | MedGemma embedding + LR | Gemma 3 embedding + LR | LVEF < 40% | 609 (87) | -0.045 [-0.079, -0.011] | 0.0113 | 0.1691 |  |
+
+### LLM run minus the Structured + labs + ECG baseline, on the LLM's stays (figure 3b)
+
+| window | A | B | target | n (pos.) | ΔAUROC A − B [95% CI] | p | Holm p | |
+|---|---|---|---|---|---|---|---|---|
+| 6h | MedGemma zero-shot | Structured + labs + ECG | AMI | 3,352 (171) | -0.101 [-0.129, -0.076] | 0.0000 | 0.0000 | *** |
+| 6h | MedGemma zero-shot | Structured + labs + ECG | AHF | 3,352 (332) | -0.050 [-0.071, -0.033] | 0.0000 | 0.0000 | *** |
+| 6h | MedGemma zero-shot | Structured + labs + ECG | AFib | 3,352 (670) | -0.219 [-0.246, -0.193] | 0.0000 | 0.0000 | *** |
+| 6h | Gemma 3 zero-shot | Structured + labs + ECG | AMI | 3,352 (171) | -0.091 [-0.120, -0.063] | 0.0000 | 0.0000 | *** |
+| 6h | Gemma 3 zero-shot | Structured + labs + ECG | AHF | 3,352 (332) | -0.086 [-0.104, -0.068] | 0.0000 | 0.0000 | *** |
+| 6h | Gemma 3 zero-shot | Structured + labs + ECG | AFib | 3,352 (670) | -0.193 [-0.219, -0.167] | 0.0000 | 0.0000 | *** |
+| 6h | MedGemma embedding + LR | Structured + labs + ECG | AMI | 3,352 (171) | -0.049 [-0.070, -0.032] | 0.0000 | 0.0000 | *** |
+| 6h | MedGemma embedding + LR | Structured + labs + ECG | AHF | 3,352 (332) | -0.006 [-0.019, 0.004] | 0.2706 | 0.4479 |  |
+| 6h | MedGemma embedding + LR | Structured + labs + ECG | AFib | 3,352 (670) | -0.041 [-0.055, -0.028] | 0.0000 | 0.0000 | *** |
+| 6h | Gemma 3 embedding + LR | Structured + labs + ECG | AMI | 3,352 (171) | -0.044 [-0.062, -0.027] | 0.0000 | 0.0000 | *** |
+| 6h | Gemma 3 embedding + LR | Structured + labs + ECG | AHF | 3,352 (332) | -0.011 [-0.024, 0.000] | 0.0666 | 0.1999 |  |
+| 6h | Gemma 3 embedding + LR | Structured + labs + ECG | AFib | 3,352 (670) | -0.040 [-0.054, -0.028] | 0.0000 | 0.0000 | *** |
+| 24h | MedGemma zero-shot | Structured + labs + ECG | AMI | 3,447 (159) | -0.101 [-0.133, -0.072] | 0.0000 | 0.0000 | *** |
+| 24h | MedGemma zero-shot | Structured + labs + ECG | AHF | 3,447 (327) | -0.062 [-0.084, -0.041] | 0.0000 | 0.0000 | *** |
+| 24h | MedGemma zero-shot | Structured + labs + ECG | AFib | 3,447 (670) | -0.215 [-0.242, -0.187] | 0.0000 | 0.0000 | *** |
+| 24h | Gemma 3 zero-shot | Structured + labs + ECG | AMI | 3,447 (159) | -0.089 [-0.121, -0.060] | 0.0000 | 0.0000 | *** |
+| 24h | Gemma 3 zero-shot | Structured + labs + ECG | AHF | 3,447 (327) | -0.073 [-0.093, -0.054] | 0.0000 | 0.0000 | *** |
+| 24h | Gemma 3 zero-shot | Structured + labs + ECG | AFib | 3,447 (670) | -0.198 [-0.225, -0.172] | 0.0000 | 0.0000 | *** |
+| 24h | MedGemma embedding + LR | Structured + labs + ECG | AMI | 3,447 (159) | -0.036 [-0.056, -0.016] | 0.0004 | 0.0021 | ** |
+| 24h | MedGemma embedding + LR | Structured + labs + ECG | AHF | 3,447 (327) | -0.008 [-0.019, 0.004] | 0.2240 | 0.4479 |  |
+| 24h | MedGemma embedding + LR | Structured + labs + ECG | AFib | 3,447 (670) | -0.046 [-0.060, -0.033] | 0.0000 | 0.0000 | *** |
+| 24h | Gemma 3 embedding + LR | Structured + labs + ECG | AMI | 3,447 (159) | -0.039 [-0.058, -0.020] | 0.0001 | 0.0003 | *** |
+| 24h | Gemma 3 embedding + LR | Structured + labs + ECG | AHF | 3,447 (327) | -0.015 [-0.028, -0.002] | 0.0258 | 0.1030 |  |
+| 24h | Gemma 3 embedding + LR | Structured + labs + ECG | AFib | 3,447 (670) | -0.043 [-0.056, -0.030] | 0.0000 | 0.0000 | *** |
+
+### Echo model minus the Structured + labs + ECG baseline, same stays (figure 4)
+
+| window | A | B | target | n (pos.) | ΔAUROC A − B [95% CI] | p | Holm p | |
+|---|---|---|---|---|---|---|---|---|
+| 6h | Echo measurements (XGBoost) | Structured + labs + ECG | AMI | 4,145 (254) | -0.182 [-0.220, -0.147] | 0.0000 | 0.0000 | *** |
+| 6h | Echo measurements (XGBoost) | Structured + labs + ECG | AHF | 4,145 (880) | -0.094 [-0.113, -0.076] | 0.0000 | 0.0000 | *** |
+| 6h | Echo measurements (XGBoost) | Structured + labs + ECG | AFib | 4,145 (1,250) | -0.033 [-0.056, -0.011] | 0.0044 | 0.0107 | * |
+| 6h | EchoCLIP embedding (LR) | Structured + labs + ECG | AMI | 319 (31) | -0.387 [-0.524, -0.217] | 0.0000 | 0.0000 | *** |
+| 6h | EchoCLIP embedding (LR) | Structured + labs + ECG | AHF | 319 (97) | -0.210 [-0.286, -0.138] | 0.0000 | 0.0000 | *** |
+| 6h | EchoCLIP embedding (LR) | Structured + labs + ECG | AFib | 319 (93) | -0.116 [-0.193, -0.037] | 0.0044 | 0.0107 | * |
+| 24h | Echo measurements (XGBoost) | Structured + labs + ECG | AMI | 4,635 (272) | -0.197 [-0.232, -0.161] | 0.0000 | 0.0000 | *** |
+| 24h | Echo measurements (XGBoost) | Structured + labs + ECG | AHF | 4,635 (931) | -0.095 [-0.113, -0.078] | 0.0000 | 0.0000 | *** |
+| 24h | Echo measurements (XGBoost) | Structured + labs + ECG | AFib | 4,635 (1,359) | -0.033 [-0.054, -0.012] | 0.0013 | 0.0051 | ** |
+| 24h | EchoCLIP embedding (LR) | Structured + labs + ECG | AMI | 368 (37) | -0.417 [-0.543, -0.272] | 0.0000 | 0.0000 | *** |
+| 24h | EchoCLIP embedding (LR) | Structured + labs + ECG | AHF | 368 (103) | -0.228 [-0.305, -0.159] | 0.0000 | 0.0000 | *** |
+| 24h | EchoCLIP embedding (LR) | Structured + labs + ECG | AFib | 368 (103) | -0.120 [-0.203, -0.042] | 0.0036 | 0.0107 | * |
 
 ## Echo models vs Structured + labs + ECG on the same stays
 
